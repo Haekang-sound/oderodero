@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>오데로데로</title>
+  <meta name="description" content="방 번호로 만나 두는 2인 오셀로">
+  <meta property="og:title" content="오데로데로">
+  <meta property="og:description" content="방 번호로 만나 두는 2인 오셀로">
+  <meta name="theme-color" content="#12784a">
+  <meta name="apple-mobile-web-app-title" content="오데로데로">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="home" class="screen home">
+    <div class="hero">
+      <div class="board opening" aria-hidden="true">
+        <span class="cell"><span class="disc white"><span class="face b"></span><span class="face w"></span></span></span><span class="cell"><span class="disc black"><span class="face b"></span><span class="face w"></span></span></span>
+        <span class="cell"><span class="disc black"><span class="face b"></span><span class="face w"></span></span></span><span class="cell"><span class="disc white"><span class="face b"></span><span class="face w"></span></span></span>
+      </div>
+      <h1><img src="icons/wordmark.svg" alt="오데로데로" width="540" height="108"></h1>
+    </div>
+    <div class="actions">
+      <p id="home-notice" class="notice" role="status" hidden></p>
+      <button id="create" class="btn black">방 만들기</button>
+      <form id="join-form" class="join">
+        <label for="code">받은 방 번호가 있다면</label>
+        <div class="join-row">
+          <input id="code" name="code" inputmode="numeric" pattern="[0-9 ]*" autocomplete="off" maxlength="7" placeholder="숫자 6자리">
+          <button class="btn white">들어가기</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <main id="wait" class="screen wait" hidden>
+    <div class="wait-body">
+      <p id="wait-label" class="wait-label"></p>
+      <p id="wait-code" class="room-code"></p>
+      <p id="wait-help" class="wait-help" role="status"></p>
+    </div>
+    <div class="actions">
+      <button id="share" class="btn black">초대 링크 보내기</button>
+      <button id="wait-leave" class="btn white">나가기</button>
+    </div>
+  </main>
+
+  <main id="game" class="screen game" hidden>
+    <section class="player" id="player-them">
+      <span class="chip"></span>
+      <span class="who"><b>상대</b><small></small></span>
+      <output class="score"></output>
+    </section>
+    <div id="board" class="board" role="group" aria-label="오셀로 판"></div>
+    <section class="player" id="player-me">
+      <span class="chip"></span>
+      <span class="who"><b>나</b><small></small></span>
+      <output class="score"></output>
+    </section>
+    <div class="bar">
+      <p id="status" role="status"></p>
+      <button id="rematch" class="btn black" hidden>한 판 더</button>
+      <button id="game-leave" class="btn quiet">나가기</button>
+    </div>
+  </main>
+
+  <dialog id="confirm">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="confirm-row">
+        <button class="btn white" value="stay">계속 두기</button>
+        <button class="btn black" value="leave">나가기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript>이 게임을 하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
+  <script src="vendor/peerjs.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

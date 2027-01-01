@@ -1,0 +1,19 @@
+{
+  "name": "oderodero",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "lan": "node scripts/serve.mjs --lan",
+    "test": "node --test",
+    "icons": "node scripts/build-icons.mjs",
+    "vendor": "node scripts/copy-vendor.mjs"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 540 108" role="img" aria-label="오데로데로">
+  <g fill="none" stroke="#ffffff" stroke-width="13">
+  <g transform="translate(0 0)"><g stroke="none" transform="rotate(-24 50 29)">
+    <ellipse cx="50" cy="37.91" rx="33" ry="26.400000000000002" fill="#ffffff"/>
+    <rect x="17" y="26.69" width="66" height="11.22" fill="#ffffff"/>
+    <ellipse cx="50" cy="26.69" rx="33" ry="26.400000000000002" fill="#0d1512"/>
+  </g><path d="M50 69V88M4 88H96"/></g>
+  <g transform="translate(110 0)"><path d="M44 15H12V78H46M48 46H66M66 6V95M90 2V98"/></g>
+  <g transform="translate(220 0)"><path d="M14 11H86V33H16V55H88M50 55V88M4 88H96"/></g>
+  <g transform="translate(330 0)"><path d="M44 15H12V78H46M48 46H66M66 6V95M90 2V98"/></g>
+  <g transform="translate(440 0)"><path d="M14 11H86V33H16V55H88M50 55V88M4 88H96"/></g>
+  </g>
+</svg>
