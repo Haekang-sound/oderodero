@@ -1,5 +1,5 @@
 // 방장 폰에서만 도는 심판. 모든 수는 여기서 검사한 뒤에 반영된다.
-import { newGame, applyMove, opponent, winner, BLACK } from './othello.js';
+import { newGame, applyMove, legalMoves, opponent, winner, BLACK } from './othello.js';
 
 export class Room {
   constructor(saved) {
@@ -14,6 +14,7 @@ export class Room {
     this.round = 1;
     this.wins = { host: 0, guest: 0, draw: 0 };
     this.rematch = { host: false, guest: false };
+    this.autoPly = null;
   }
 
   start() {
@@ -38,6 +39,16 @@ export class Room {
     return true;
   }
 
+  /** 제한 시간이 지나면 둘 수 있는 칸 가운데 아무 데나 대신 둔다. */
+  autoPlay() {
+    const { board, turn, ply } = this.game;
+    const moves = legalMoves(board, turn);
+    const side = turn === this.hostColor ? 'host' : 'guest';
+    if (!this.play(side, moves[Math.floor(Math.random() * moves.length)], ply)) return false;
+    this.autoPly = this.game.ply;
+    return true;
+  }
+
   /** 둘 다 원하면 흑백을 바꿔 새 판을 시작한다. */
   askRematch(side) {
     if (!this.started || !this.game.over || this.rematch[side]) return false;
@@ -46,13 +57,14 @@ export class Room {
       this.rematch = { host: false, guest: false };
       this.hostColor = opponent(this.hostColor);
       this.game = newGame();
+      this.autoPly = null;
       this.round++;
     }
     return true;
   }
 
   snapshot() {
-    const { started, hostColor, game, round, wins, rematch } = this;
-    return structuredClone({ started, hostColor, game, round, wins, rematch });
+    const { started, hostColor, game, round, wins, rematch, autoPly } = this;
+    return structuredClone({ started, hostColor, game, round, wins, rematch, autoPly });
   }
 }

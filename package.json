@@ -7,6 +7,7 @@
     "dev": "node scripts/serve.mjs",
     "lan": "node scripts/serve.mjs --lan",
     "test": "node --test",
+    "ai:match": "node scripts/ai-match.mjs",
     "icons": "node scripts/build-icons.mjs",
     "vendor": "node scripts/copy-vendor.mjs"
   },

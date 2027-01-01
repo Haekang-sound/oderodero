@@ -35,6 +35,10 @@ const icon = (scale, radius) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox
 const out = (path, data) => writeFile(new URL(path, root), data);
 await out('logo/wordmark.svg', wordmarkSvg);
 await out('public/icons/wordmark.svg', wordmarkSvg);
+// 어두운 배경에서는 검은 윗면에 흰 테두리를 둘러 돌 모양이 보이게 한다.
+const wordmarkDark = wordmarkSvg.replace(`fill="${INK}"/>`, `fill="${INK}" stroke="${PAPER}" stroke-width="2.5"/>`);
+await out('logo/wordmark-dark.svg', wordmarkDark);
+await out('public/icons/wordmark-dark.svg', wordmarkDark);
 await out('logo/icon.svg', icon(3.7, 112));
 await out('public/icons/favicon.svg', icon(3.9, 112));
 const png = (svg, size) => sharp(Buffer.from(svg), { density: 300 }).resize(size, size).png().toBuffer();

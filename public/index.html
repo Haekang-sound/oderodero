@@ -7,7 +7,9 @@
   <meta name="description" content="방 번호로 만나 두는 2인 오셀로">
   <meta property="og:title" content="오데로데로">
   <meta property="og:description" content="방 번호로 만나 두는 2인 오셀로">
-  <meta name="theme-color" content="#12784a">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#12784a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1a15" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-title" content="오데로데로">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
@@ -16,12 +18,23 @@
 </head>
 <body>
   <main id="home" class="screen home">
+    <div class="profile">
+      <label class="profile-pick">
+        <input id="photo" type="file" accept="image/*">
+        <span id="photo-face" class="chip white"></span>
+        <span id="photo-label"></span>
+      </label>
+      <button id="photo-remove" class="btn quiet" hidden>지우기</button>
+    </div>
     <div class="hero">
       <div class="board opening" aria-hidden="true">
         <span class="cell"><span class="disc white"><span class="face b"></span><span class="face w"></span></span></span><span class="cell"><span class="disc black"><span class="face b"></span><span class="face w"></span></span></span>
         <span class="cell"><span class="disc black"><span class="face b"></span><span class="face w"></span></span></span><span class="cell"><span class="disc white"><span class="face b"></span><span class="face w"></span></span></span>
       </div>
-      <h1><img src="icons/wordmark.svg" alt="오데로데로" width="540" height="108"></h1>
+      <h1><picture>
+        <source srcset="icons/wordmark-dark.svg" media="(prefers-color-scheme: dark)">
+        <img src="icons/wordmark.svg" alt="오데로데로" width="540" height="108">
+      </picture></h1>
     </div>
     <div class="actions">
       <p id="home-notice" class="notice" role="status" hidden></p>
@@ -33,6 +46,14 @@
           <button class="btn white">들어가기</button>
         </div>
       </form>
+      <div class="solo" role="group" aria-labelledby="solo-label">
+        <p id="solo-label">AI랑 혼자 두기</p>
+        <div class="solo-row">
+          <button class="btn white" data-level="easy" aria-label="난이도 하">하</button>
+          <button class="btn white" data-level="normal" aria-label="난이도 중">중</button>
+          <button class="btn white" data-level="hard" aria-label="난이도 상">상</button>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -43,29 +64,41 @@
       <p id="wait-help" class="wait-help" role="status"></p>
     </div>
     <div class="actions">
+      <button id="wait-sit" class="btn black" hidden>참가하기</button>
       <button id="share" class="btn black">초대 링크 보내기</button>
       <button id="wait-leave" class="btn white">나가기</button>
     </div>
   </main>
 
   <main id="game" class="screen game" hidden>
+    <div class="top">
+      <button id="game-leave" class="btn quiet">나가기</button>
+      <p id="room-info"></p>
+      <button id="sound" class="btn quiet"></button>
+    </div>
     <section class="player" id="player-them">
       <span class="chip"></span>
-      <span class="who"><b>상대</b><small></small></span>
+      <span class="who"><b></b><small></small></span>
+      <span class="time" role="timer"></span>
       <output class="score"></output>
     </section>
     <div id="board" class="board" role="group" aria-label="오셀로 판"></div>
     <section class="player" id="player-me">
       <span class="chip"></span>
-      <span class="who"><b>나</b><small></small></span>
+      <span class="who"><b></b><small></small></span>
+      <button id="emote-open" type="button" aria-expanded="false" aria-controls="emotes">놀리기</button>
+      <span class="time" role="timer"></span>
       <output class="score"></output>
     </section>
     <div class="bar">
       <p id="status" role="status"></p>
       <button id="rematch" class="btn black" hidden>한 판 더</button>
-      <button id="game-leave" class="btn quiet">나가기</button>
+      <button id="game-sit" class="btn black" hidden>이어서 두기</button>
+      <div id="emotes" role="group" aria-label="리액션" hidden></div>
     </div>
   </main>
+
+  <div id="stage" role="status"></div>
 
   <dialog id="confirm">
     <form method="dialog">

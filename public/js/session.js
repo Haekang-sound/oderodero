@@ -1,8 +1,13 @@
-// 두 폰 사이의 연결. HostSession은 방을 열고 판정하며, GuestSession은 요청만 보낸다.
+// 폰 사이의 연결. HostSession은 방을 열고 판정하며, GuestSession(참가자·관전자)은 요청만 보낸다.
 import { Room } from './room.js';
+import { TurnClock } from './clock.js';
+import { EMOTES, EMOTE_GAP_MS } from './emotes.js';
+import { cleanPhoto } from './profile.js';
 import { opponent } from './othello.js';
 
-const PROTOCOL = 1;
+const PROTOCOL = 2;
+const MAX_WATCHERS = 8;
+const SEAT_HOLD_MS = 10000; // 끊긴 참가자의 자리를 남겨 두는 시간
 const PING_MS = 3000;
 const LOST_MS = 10000;
 const RETRY_MS = 2500;
@@ -48,19 +53,26 @@ function send(conn, message) {
 
 export class HostSession {
   /** saved가 있으면 새로고침 전의 방을 그대로 이어 연다. */
-  constructor({ Peer, saved, onChange }) {
+  constructor({ Peer, saved, photo = null, onChange, onEmote = () => {} }) {
     this.Peer = Peer;
     this.onChange = onChange;
+    this.onEmote = onEmote;
     this.resumed = Boolean(saved);
     this.code = saved?.code ?? randomDigits(6);
     this.peerToken = saved?.peerToken ?? randomToken();
     this.guestToken = saved?.guestToken ?? null;
     this.room = new Room(saved?.room);
-    this.guest = null;
+    this.photo = photo;
+    this.members = new Map(); // 들어와 있는 연결 → { token, photo, heartbeat }
+    this.guest = null; // 그중 대국 자리에 앉은 연결
+    this.emotedAt = {};
+    this.clock = new TurnClock(() => { if (this.room.autoPlay()) this.emit(); });
+    if (this.guestToken) this.holdSeat();
     this.opened = false;
     this.signal = false;
     this.notice = null;
     this.closed = false;
+    this.emit();
     this.open();
   }
 
@@ -100,7 +112,7 @@ export class HostSession {
 
   /** 다른 앱에 다녀오면 중개 연결이 죽은 채 남아 있을 수 있어 새로 맺는다. */
   wake() {
-    if (this.closed || this.guest || !this.opened) return;
+    if (this.closed || this.members.size || !this.opened) return;
     if (!this.peer.disconnected && !this.peer.destroyed) this.peer.disconnect();
     this.repair();
   }
@@ -109,58 +121,118 @@ export class HostSession {
     conn.on('data', (message) => this.receive(conn, message));
     conn.on('close', () => this.drop(conn));
     conn.on('error', () => this.drop(conn));
-    setTimeout(() => { if (conn !== this.guest) conn.close(); }, CONNECT_MS);
+    setTimeout(() => { if (!this.members.has(conn)) conn.close(); }, CONNECT_MS);
   }
 
   receive(conn, message) {
     if (this.closed || !message || typeof message !== 'object') return;
-    if (conn !== this.guest) {
-      if (message.t === 'hello') this.seat(conn, message);
+    const member = this.members.get(conn);
+    if (!member) {
+      if (message.t === 'hello') this.admit(conn, message);
       return;
     }
-    this.heartbeat.seen();
+    member.heartbeat.seen();
     if (message.t === 'ping') return send(conn, { t: 'pong' });
+    if (message.t === 'sit') {
+      if (this.seatOpen()) this.sit(conn);
+      return this.emit();
+    }
+    if (conn !== this.guest) {
+      if (message.t === 'bye') this.drop(conn);
+      return;
+    }
     if (message.t === 'bye') return this.guestLeft();
+    if (message.t === 'emote') return this.relayEmote('guest', message.id);
     let changed = false;
     if (message.t === 'move') changed = this.room.play('guest', message.index, message.ply);
     if (message.t === 'rematch') changed = this.room.askRematch('guest');
     if (changed) this.emit();
-    else this.sendState();
+    else this.sendState(conn);
   }
 
-  seat(conn, { v, token }) {
+  /** 자리가 비었으면 참가자로, 아니면 관전자로 들인다. watch는 보던 사람이 다시 온 경우. */
+  admit(conn, { v, token, watch, photo }) {
     const reject = (reason) => {
       send(conn, { t: 'reject', reason });
       setTimeout(() => conn.close(), 1000);
     };
-    if (v !== PROTOCOL) return reject('version');
-    if (typeof token !== 'string' || !token || token.length > 64) return reject('version');
-    if (this.guest && token !== this.guestToken) return reject('full');
-    const old = this.guest;
-    this.guest = conn;
-    this.guestToken = token;
-    this.notice = null;
-    old?.close();
-    this.heartbeat?.stop();
-    this.heartbeat = new Heartbeat(() => {}, () => { conn.close(); this.drop(conn); });
-    this.room.start();
+    if (v !== PROTOCOL || typeof token !== 'string' || !token || token.length > 64) return reject('version');
+    const old = [...this.members].find(([, m]) => m.token === token)?.[0];
+    const plays = token === this.guestToken || (!watch && this.seatOpen());
+    const watchers = this.members.size - (this.guest ? 1 : 0);
+    if (!plays && !old && watchers >= MAX_WATCHERS) return reject('full');
+    if (old) {
+      this.forget(old);
+      if (old === this.guest) this.guest = null;
+      old.close();
+    }
+    const heartbeat = new Heartbeat(() => {}, () => { conn.close(); this.drop(conn); });
+    this.members.set(conn, { token, photo: cleanPhoto(photo), heartbeat });
+    send(conn, { t: 'face', side: 'host', photo: this.photo });
+    if (!plays) send(conn, { t: 'face', side: 'guest', photo: this.guestPhoto });
+    if (plays) this.sit(conn);
     this.emit();
   }
 
+  seatOpen() {
+    return !this.guest && (!this.guestToken || this.seatReleased);
+  }
+
+  sit(conn) {
+    clearTimeout(this.holdTimer);
+    this.guest = conn;
+    this.guestToken = this.members.get(conn).token;
+    this.guestPhoto = this.members.get(conn).photo;
+    for (const member of this.members.keys()) send(member, { t: 'face', side: 'guest', photo: this.guestPhoto });
+    this.seatReleased = false;
+    this.notice = null;
+    this.room.start();
+  }
+
+  /** 잠깐 끊긴 참가자가 돌아올 수 있게 자리를 남겨 두고, 오래 비면 다른 사람에게 연다. */
+  holdSeat() {
+    this.seatReleased = false;
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => {
+      this.seatReleased = true;
+      this.emit();
+    }, SEAT_HOLD_MS);
+  }
+
+  forget(conn) {
+    this.members.get(conn)?.heartbeat.stop();
+    return this.members.delete(conn);
+  }
+
   drop(conn) {
-    if (conn !== this.guest) return;
-    this.guest = null;
-    this.heartbeat.stop();
-    if (!this.closed) this.emit();
+    if (!this.forget(conn) || this.closed) return;
+    if (conn === this.guest) {
+      this.guest = null;
+      if (this.guestToken) this.holdSeat();
+    }
+    this.emit();
   }
 
   guestLeft() {
     const conn = this.guest;
-    this.guestToken = null;
+    this.guestToken = this.guestPhoto = null;
     this.room.reset();
     this.notice = 'guest-left';
     this.drop(conn);
     conn.close();
+  }
+
+  relayEmote(from, id) {
+    const now = Date.now();
+    if (!this.guest || !Number.isInteger(id) || !EMOTES[id]) return;
+    if (now - (this.emotedAt[from] ?? -Infinity) < EMOTE_GAP_MS) return;
+    this.emotedAt[from] = now;
+    for (const conn of this.members.keys()) send(conn, { t: 'emote', from, id });
+    this.onEmote({ from, id });
+  }
+
+  emote(id) {
+    this.relayEmote('host', id);
   }
 
   play(index, ply) {
@@ -172,7 +244,7 @@ export class HostSession {
   }
 
   leave() {
-    send(this.guest, { t: 'bye' });
+    for (const conn of this.members.keys()) send(conn, { t: 'bye' });
     this.end('left');
   }
 
@@ -180,29 +252,44 @@ export class HostSession {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.repairTimer);
-    this.heartbeat?.stop();
+    clearTimeout(this.holdTimer);
+    this.clock.stop();
+    for (const { heartbeat } of this.members.values()) heartbeat.stop();
     const peer = this.peer;
     setTimeout(() => peer.destroy(), 300); // 마지막 인사가 나갈 시간을 준다.
     this.onChange({ phase: 'closed', reason });
   }
 
-  sendState() {
-    send(this.guest, { t: 'state', room: this.room.snapshot() });
+  /** 모두가 함께 보는 내용 */
+  shared() {
+    return {
+      room: this.room.snapshot(),
+      clock: this.clock.snapshot(),
+      online: Boolean(this.guest),
+      seatOpen: this.seatOpen(),
+      watchers: this.members.size - (this.guest ? 1 : 0),
+    };
+  }
+
+  sendState(conn, shared = this.shared()) {
+    send(conn, { t: 'state', you: conn === this.guest ? 'guest' : 'watch', ...shared });
   }
 
   emit() {
     if (this.closed) return;
-    this.sendState();
-    const room = this.room.snapshot();
+    const { started, round, game } = this.room;
+    this.clock.sync(`${round}:${game.ply}`, started && !game.over && Boolean(this.guest));
+    const shared = this.shared();
+    for (const conn of this.members.keys()) this.sendState(conn, shared);
     this.onChange({
       role: 'host',
-      phase: room.started ? 'playing' : this.opened ? 'waiting' : 'opening',
+      phase: started ? 'playing' : this.opened ? 'waiting' : 'opening',
       code: this.code,
-      online: Boolean(this.guest),
       signal: this.signal,
       notice: this.notice,
-      me: room.hostColor,
-      room,
+      me: shared.room.hostColor,
+      faces: { host: this.photo, guest: this.guestPhoto },
+      ...shared,
     });
   }
 
@@ -213,15 +300,20 @@ export class HostSession {
 }
 
 export class GuestSession {
-  constructor({ Peer, code, saved, onChange }) {
+  constructor({ Peer, code, saved, photo = null, onChange, onEmote = () => {} }) {
     this.Peer = Peer;
     this.onChange = onChange;
+    this.onEmote = onEmote;
     this.code = saved?.code ?? code;
     this.token = saved?.token ?? randomToken();
-    this.room = null;
+    this.role = saved?.role ?? 'guest';
+    this.photo = photo;
+    this.faces = {};
+    this.state = null;
     this.live = false;
     this.failures = 0;
     this.closed = false;
+    this.emit();
     this.connect();
   }
 
@@ -236,7 +328,9 @@ export class GuestSession {
       if (!current() || this.conn) return;
       const conn = peer.connect(peerId(this.code), { reliable: true, serialization: 'json' });
       this.conn = conn;
-      conn.on('open', () => send(conn, { t: 'hello', v: PROTOCOL, token: this.token }));
+      conn.on('open', () => send(conn, {
+        t: 'hello', v: PROTOCOL, token: this.token, watch: this.role === 'watch', photo: this.photo,
+      }));
       conn.on('data', (message) => { if (current()) this.receive(message); });
       conn.on('close', () => { if (current()) this.retry(); });
       conn.on('error', () => { if (current()) this.retry(); });
@@ -271,6 +365,14 @@ export class GuestSession {
     this.heartbeat?.seen();
     if (message.t === 'reject') return this.end(message.reason === 'full' ? 'full' : 'version');
     if (message.t === 'bye') return this.end('host-left');
+    if (message.t === 'emote') {
+      if (EMOTES[message.id]) this.onEmote({ from: message.from, id: message.id });
+      return;
+    }
+    if (message.t === 'face') {
+      if (message.side === 'host' || message.side === 'guest') this.faces[message.side] = cleanPhoto(message.photo);
+      return;
+    }
     if (message.t !== 'state') return;
     if (!this.live) {
       clearTimeout(this.connectTimer);
@@ -278,7 +380,8 @@ export class GuestSession {
       this.failures = 0;
       this.heartbeat = new Heartbeat(() => send(this.conn, { t: 'ping' }), () => this.retry());
     }
-    this.room = message.room;
+    this.role = message.you;
+    this.state = message;
     this.emit();
   }
 
@@ -292,6 +395,15 @@ export class GuestSession {
 
   rematch() {
     if (this.live) send(this.conn, { t: 'rematch' });
+  }
+
+  emote(id) {
+    if (this.live) send(this.conn, { t: 'emote', id });
+  }
+
+  /** 관전하다가 빈자리에 앉는다. */
+  sit() {
+    if (this.live) send(this.conn, { t: 'sit' });
   }
 
   leave() {
@@ -312,19 +424,24 @@ export class GuestSession {
 
   emit() {
     if (this.closed) return;
+    const { room, clock, online, seatOpen, watchers } = this.state ?? {};
     this.onChange({
-      role: 'guest',
-      phase: this.room ? 'playing' : 'joining',
+      role: this.role,
+      phase: !room ? 'joining' : room.started ? 'playing' : 'waiting',
       code: this.code,
-      online: this.live,
-      signal: true,
+      live: this.live, // 방장과 이어져 있는지
+      online: this.live && online, // 두 대국자가 모두 있는지
       failures: this.failures,
-      me: this.room ? opponent(this.room.hostColor) : null,
-      room: this.room,
+      me: !room ? null : this.role === 'guest' ? opponent(room.hostColor) : room.hostColor,
+      room,
+      clock: clock && { ...clock, running: clock.running && this.live },
+      faces: this.faces,
+      seatOpen: this.live && seatOpen,
+      watchers,
     });
   }
 
   save() {
-    return { role: 'guest', code: this.code, token: this.token };
+    return { role: this.role, code: this.code, token: this.token };
   }
 }
